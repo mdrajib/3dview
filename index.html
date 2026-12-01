@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nondipara Residential Building — 3D Model</title>
+<style>
+  :root { --ink:#1d2329; --muted:#5d6873; --card:rgba(255,255,255,.92); --line:#dde2e7; --accent:#1f6f8b; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; overflow:hidden; font-family: system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:#dfe9f1; }
+  #app { position:fixed; inset:0; }
+  canvas { display:block; touch-action:none; }
+  .card { background:var(--card); backdrop-filter:blur(6px); border:1px solid var(--line); border-radius:12px; box-shadow:0 4px 18px rgba(20,30,40,.12); }
+  #info { position:absolute; left:12px; top:12px; padding:12px 14px; max-width:300px; }
+  #info h1 { font-size:15px; margin:0 0 4px; }
+  #info .sub { font-size:12px; color:var(--muted); line-height:1.45; }
+  #info .stats { display:grid; grid-template-columns:auto auto; gap:2px 12px; font-size:12px; margin-top:8px; }
+  #info .stats b { font-weight:600; }
+  #modes { position:absolute; top:12px; left:50%; transform:translateX(-50%); display:flex; gap:4px; padding:4px; }
+  #modes button, .tool button { border:0; background:transparent; padding:8px 12px; border-radius:8px; font:inherit; font-size:13px; cursor:pointer; color:var(--ink); white-space:nowrap; }
+  #modes button.on { background:var(--accent); color:#fff; }
+  #modes button:hover:not(.on) { background:#eef2f5; }
+  #tools { position:absolute; right:12px; top:12px; display:flex; flex-direction:column; gap:6px; align-items:flex-end; }
+  .tool { padding:4px; display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; }
+  .tool button { padding:6px 10px; font-size:12px; background:#f1f4f6; }
+  .tool button.on { background:var(--accent); color:#fff; }
+  #help { position:absolute; left:12px; bottom:12px; padding:8px 12px; font-size:12px; color:var(--muted); max-width:420px; }
+  #map { position:absolute; right:12px; bottom:12px; padding:6px; display:none; }
+  #map canvas { width:170px; height:190px; }
+  #pad { position:absolute; left:50%; bottom:18px; transform:translateX(-50%); display:none; grid-template-columns:repeat(3,52px); grid-template-rows:repeat(2,52px); gap:6px; }
+  #pad button { border:1px solid var(--line); background:var(--card); border-radius:12px; font-size:20px; color:var(--ink); touch-action:none; user-select:none; -webkit-user-select:none; }
+  #pad button:active { background:#dbe7ee; }
+  #toast { position:absolute; left:50%; top:70px; transform:translateX(-50%); padding:10px 16px; font-size:13px; display:none; text-align:center; max-width:90vw; }
+  .lbl { font-size:10px; line-height:1.2; text-align:center; color:#1d2329; background:rgba(255,255,255,.55); padding:1px 5px; border-radius:5px; pointer-events:none; white-space:nowrap; text-shadow:0 0 3px #fff; }
+  .lbl small { color:#4a545e; font-size:9px; display:none; }
+  .sizes .lbl small { display:block; }
+  .lbl.flat { opacity:.85; }
+  .lbl.flat { background:#1f6f8b; color:#fff; font-weight:600; font-size:12px; border:0; }
+  .lbl.flat small { color:#d7ecf3; }
+  #loading { position:absolute; inset:0; display:grid; place-items:center; font-size:14px; color:var(--muted); }
+  @media (max-width: 760px) {
+    #info { max-width: calc(100vw - 24px); top: 60px; padding:8px 10px; }
+    #info .stats, #info .sub.note { display:none; }
+    #modes { left:12px; right:12px; transform:none; overflow-x:auto; }
+    #tools { top: auto; bottom: 12px; }
+    #help { display:none; }
+    #map canvas { width:120px; height:134px; }
+    #map { bottom: auto; top: 118px; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app"><div id="loading">Loading 3D model…</div></div>
+
+<div id="info" class="card">
+  <h1>Nondipara Residential Building</h1>
+  <div class="sub">3D model built from the architectural drawing (1st–9th floor plan &amp; ground floor plan, scale 1:100).</div>
+  <div class="stats">
+    <span>Storeys</span><b>Ground + 9</b>
+    <span>Flats per floor</span><b>4 (A, B, C, D)</b>
+    <span>Flat size</span><b>1,160 sft each</b>
+    <span>Total flats</span><b>36</b>
+    <span>Plot</span><b>74'-0" × 83'-0"</b>
+    <span>Ground floor</span><b>Car parking</b>
+  </div>
+  <div class="sub note" style="margin-top:8px">Approximate visual model for planning — not a construction drawing.</div>
+</div>
+
+<div id="modes" class="card">
+  <button data-mode="building" class="on">Whole building</button>
+  <button data-mode="floor">Typical floor</button>
+  <button data-mode="walk">Walk inside</button>
+  <button data-mode="ground">Ground floor</button>
+</div>
+
+<div id="tools">
+  <div class="tool card" id="floorTools">
+    <button id="tLabels" class="on">Labels: names</button>
+    <button id="tLow">Low walls</button>
+    <button id="tTop">Top view</button>
+  </div>
+  <div class="tool card" id="walkTools" style="display:none">
+    <button data-go="lobby">Lobby</button>
+    <button data-go="D">Flat D</button>
+    <button data-go="A">Flat A</button>
+    <button data-go="C">Flat C</button>
+    <button data-go="B">Flat B</button>
+  </div>
+</div>
+
+<div id="help" class="card">Drag to rotate · scroll / pinch to zoom · right-drag to pan</div>
+<div id="map" class="card"><canvas id="mapc" width="340" height="380"></canvas></div>
+<div id="toast" class="card"></div>
+<div id="pad">
+  <span></span><button data-k="f">▲</button><span></span>
+  <button data-k="l">◀</button><button data-k="b">▼</button><button data-k="r">▶</button>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+// ---------------------------------------------------------------
+// Plan data (units: feet). Origin = top-left outer corner of building
+// (as the drawing is read, straightened). Flat D is drawn; A, B, C mirror it.
+// ---------------------------------------------------------------
+const W = 65, D = 74.5;            // building footprint
+const FH = 10, WH = 9.5;           // floor-to-floor, wall height
+const FLOORS = 9;
+const R = 0.5, GX0 = -6, GZ0 = -6, NX = Math.round((W + 12) / R), NZ = Math.round((D + 12) / R);
+
+const flatD = [
+  ['mbed',    'Master Bed',      `11'-0" × 12'-3"`, 'bed',     0, 0, 13, 12.5],
+  ['verK',    'Verandah',        `6'-5" × 3'-4"`,   'ver',    13, 0, 19.5, 3.5],
+  ['kitchen', 'Kitchen',         `6'-0" × 10'-0"`,  'kitchen',13, 3.5, 19.5, 13],
+  ['gbed',    'Guest Bed',       `10'-0" × 13'-3"`, 'bed',  19.5, 0, 29.5, 13],
+  ['mtoilet', 'Toilet',          `8'-0" × 4'-6"`,   'toilet', 0, 12.5, 8, 17.5],
+  ['drawing', null,              null,              'drawing',8, 12.5, 13, 18],
+  ['drawing', 'Drawing / Dining',`16'-5" × 17'-8"`, 'drawing',12, 13, 29.5, 31],
+  ['cbed',    'Child Bed',       `11'-0" × 12'-9"`, 'bed',     0, 18, 12, 31],
+  ['ctoilet', 'Toilet',          `8'-8" × 4'-3"`,   'toilet', 0, 31, 9, 35.5],
+  ['ttoilet', 'Common Toilet',   `8'-8" × 4'-3"`,   'toilet', 9, 31, 18.5, 35.5],
+  ['verM',    'Verandah',        `9'-0" × 3'-4"`,   'ver',  -3.5, 2, 0, 11],
+  ['verC',    'Verandah',        `9'-0" × 3'-4"`,   'ver',  -3.5, 20, 0, 29],
+];
+const flatDoors = [
+  ['drawing','mbed'], ['drawing','mtoilet'], ['drawing','cbed'], ['drawing','kitchen'],
+  ['drawing','gbed'], ['kitchen','verK'], ['mbed','verM'], ['cbed','verC'],
+  ['cbed','ctoilet'], ['drawing','ttoilet'],
+];
+const core = [
+  ['lobby', 'Lift Lobby', '', 'lobby', 29.5, 24, 35.5, 50.5],
+  ['stair', 'Stair', `8'-10" × 13'-10"`, 'stair', 18.5, 31, 29.5, 43.5],
+  ['lift1', 'Lift', `7'-0" × 6'-6"`, 'lift', 35.5, 31, 43, 37],
+  ['lift2', 'Lift', `7'-0" × 6'-6"`, 'lift', 35.5, 37, 43, 43.5],
+];
+// mirror transforms for each flat (D is the drawn one)
+const FLATS = {
+  D: { mx:false, mz:false }, A: { mx:true, mz:false },
+  C: { mx:false, mz:true },  B: { mx:true, mz:true },
+};
+const fx = (f, x) => FLATS[f].mx ? W - x : x;
+const fz = (f, z) => FLATS[f].mz ? D - z : z;
+
+function typicalRooms() {
+  const rooms = [];
+  for (const f of Object.keys(FLATS)) {
+    for (const [k, name, dims, type, x1, z1, x2, z2] of flatD) {
+      const a = fx(f, x1), b = fx(f, x2), c = fz(f, z1), d = fz(f, z2);
+      rooms.push({ key: f + '.' + k, name, dims, type, flat: f,
+        x1: Math.min(a,b), x2: Math.max(a,b), z1: Math.min(c,d), z2: Math.max(c,d) });
+    }
+  }
+  for (const [k, name, dims, type, x1, z1, x2, z2] of core) rooms.push({ key:k, name, dims, type, x1, z1, x2, z2 });
+  const doors = [];
+  for (const f of Object.keys(FLATS)) {
+    for (const [a, b] of flatDoors) doors.push({ a: f+'.'+a, b: f+'.'+b });
+    doors.push({ a: f + '.drawing', b: 'lobby', w: 3.5 });   // main entrance
+  }
+  doors.push({ a:'lobby', b:'lift1', kind:'lift' }, { a:'lobby', b:'lift2', kind:'lift' });
+  const opens = [['lobby','stair']];
+  return { rooms, doors, opens };
+}
+
+// ---------------------------------------------------------------
+// Rasterise rooms onto a grid, derive walls / doors / windows
+// ---------------------------------------------------------------
+function buildPlan({ rooms, doors, opens }, opts = {}) {
+  const grid = new Int32Array(NX * NZ).fill(-1);
+  const ids = new Map(), info = [];
+  for (const r of rooms) {
+    if (!ids.has(r.key)) { ids.set(r.key, info.length); info.push({ key:r.key, type:r.type, flat:r.flat }); }
+    const id = ids.get(r.key);
+    for (let j = 0; j < NZ; j++) {
+      const cz = GZ0 + (j + .5) * R; if (cz < r.z1 || cz > r.z2) continue;
+      for (let i = 0; i < NX; i++) {
+        const cx = GX0 + (i + .5) * R; if (cx > r.x1 && cx < r.x2) grid[i + j*NX] = id;
+      }
+    }
+  }
+  const g = (i, j) => (i < 0 || j < 0 || i >= NX || j >= NZ) ? -1 : grid[i + j*NX];
+  const pk = (a, b) => a < b ? a + '|' + b : b + '|' + a;
+  const openSet = new Set(opens.map(([a, b]) => pk(ids.get(a), ids.get(b))));
+  // edge types: 0 none, 1 wall, 2 door, 3 open, 4 lift door
+  const V = new Uint8Array(NX * NZ), H = new Uint8Array(NX * NZ);
+  const setEdge = (arr, idx, a, b) => {
+    if (a === b || (a < 0 && b < 0)) return;
+    if (openSet.has(pk(a, b))) { arr[idx] = 3; return; }
+    if (opts.openExterior && (a < 0 || b < 0) && opts.openExterior.includes(info[a < 0 ? b : a].type)) { arr[idx] = 3; return; }
+    arr[idx] = 1;
+  };
+  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX - 1; i++) setEdge(V, i + j*NX, g(i, j), g(i+1, j));
+  for (let j = 0; j < NZ - 1; j++) for (let i = 0; i < NX; i++) setEdge(H, i + j*NX, g(i, j), g(i, j+1));
+
+  for (const d of doors) {
+    const a = ids.get(d.a), b = ids.get(d.b); if (a === undefined || b === undefined) continue;
+    const lines = new Map();
+    const want = pk(a, b);
+    for (let j = 0; j < NZ; j++) for (let i = 0; i < NX - 1; i++) if (V[i+j*NX] === 1 && pk(g(i,j), g(i+1,j)) === want) {
+      const key = 'v' + i; if (!lines.has(key)) lines.set(key, []); lines.get(key).push([i, j, j]); }
+    for (let j = 0; j < NZ - 1; j++) for (let i = 0; i < NX; i++) if (H[i+j*NX] === 1 && pk(g(i,j), g(i,j+1)) === want) {
+      const key = 'h' + j; if (!lines.has(key)) lines.set(key, []); lines.get(key).push([i, j, i]); }
+    let best = null;
+    for (const [key, list] of lines) {
+      list.sort((p, q) => p[2] - q[2]);
+      let s = 0;
+      for (let k = 1; k <= list.length; k++) {
+        if (k === list.length || list[k][2] !== list[k-1][2] + 1) {
+          const run = list.slice(s, k);
+          if (!best || run.length > best.run.length) best = { key, run };
+          s = k;
+        }
+      }
+    }
+    if (!best) continue;
+    const n = Math.min(best.run.length, Math.round((d.w || 3) / R));
+    const st = Math.floor((best.run.length - n) / 2);
+    for (let k = st; k < st + n; k++) {
+      const [i, j] = best.run[k];
+      (best.key[0] === 'v' ? V : H)[i + j*NX] = d.kind === 'lift' ? 4 : 2;
+    }
+  }
+  // segments
+  const segs = [];
+  for (let i = 0; i < NX - 1; i++) {
+    let s = null;
+    for (let j = 0; j <= NZ; j++) {
+      const t = j < NZ ? V[i + j*NX] : 0, a = j < NZ ? g(i, j) : -9, b = j < NZ ? g(i+1, j) : -9;
+      const key = t ? t + ',' + a + ',' + b : null;
+      if (s && s.key !== key) { segs.push({ o:'v', c: GX0 + (i+1)*R, s0: GZ0 + s.j0*R, s1: GZ0 + j*R, t: s.t, a: s.a, b: s.b }); s = null; }
+      if (key && !s) s = { key, j0: j, t, a, b };
+    }
+  }
+  for (let j = 0; j < NZ - 1; j++) {
+    let s = null;
+    for (let i = 0; i <= NX; i++) {
+      const t = i < NX ? H[i + j*NX] : 0, a = i < NX ? g(i, j) : -9, b = i < NX ? g(i, j+1) : -9;
+      const key = t ? t + ',' + a + ',' + b : null;
+      if (s && s.key !== key) { segs.push({ o:'h', c: GZ0 + (j+1)*R, s0: GX0 + s.i0*R, s1: GX0 + i*R, t: s.t, a: s.a, b: s.b }); s = null; }
+      if (key && !s) s = { key, i0: i, t, a, b };
+    }
+  }
+  return { grid, g, V, H, segs, info, ids, rooms };
+}
+
+// ---------------------------------------------------------------
+// Box accumulator → merged meshes per material
+// ---------------------------------------------------------------
+class Boxes {
+  constructor() { this.m = {}; }
+  add(k, x1, x2, y1, y2, z1, z2) {
+    if (x2 < x1) [x1, x2] = [x2, x1]; if (z2 < z1) [z1, z2] = [z2, z1];
+    if (x2 - x1 < 1e-3 || y2 - y1 < 1e-3 || z2 - z1 < 1e-3) return;
+    const geo = new THREE.BoxGeometry(x2 - x1, y2 - y1, z2 - z1);
+    geo.translate((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2);
+    (this.m[k] ??= []).push(geo);
+  }
+  // add with segment-local coords: along axis (s0..s1) and across thickness around c
+  seg(k, o, c, t, s0, s1, y1, y2) {
+    if (o === 'v') this.add(k, c - t/2, c + t/2, y1, y2, s0, s1);
+    else this.add(k, s0, s1, y1, y2, c - t/2, c + t/2);
+  }
+  build(mats, { shadows = true } = {}) {
+    const grp = new THREE.Group();
+    for (const [k, list] of Object.entries(this.m)) {
+      const mesh = new THREE.Mesh(mergeGeometries(list, false), mats[k] || mats.default);
+      const glassy = k === 'glass';
+      mesh.castShadow = shadows && !glassy && k !== 'ceiling';
+      mesh.receiveShadow = shadows && !glassy;
+      mesh.userData.key = k;
+      grp.add(mesh);
+      list.forEach(gm => gm.dispose());
+    }
+    return grp;
+  }
+}
+
+const M = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: .85, metalness: 0, ...extra });
+const mats = {
+  default: M('#cccccc'),
+  ext: M('#efe5d2'), int: M('#f8f5ef'), band: M('#b98f6a'),
+  glass: M('#8fc1d6', { transparent:true, opacity:.42, roughness:.08, metalness:.3, depthWrite:false }),
+  frame: M('#6c7a83'), steel: M('#a7b0b7', { metalness:.6, roughness:.35 }),
+  slab: M('#d8d2c8'), ceiling: M('#fbfaf7'),
+  f_bed: M('#c9a57c'), f_drawing: M('#ebe6dc'), f_kitchen: M('#c7d2d6'), f_toilet: M('#b6ccd3'),
+  f_ver: M('#cbbca5'), f_lobby: M('#bfd3e3'), f_stair: M('#c3bdb3'), f_lift: M('#59606a'),
+  wood: M('#8b5a2b'), sheet: M('#f3eee4'), pillow: M('#ffffff'), blanket: M('#7a9cb5'),
+  sofa: M('#a9967c'), cushion: M('#cdbb9f'), table: M('#9a6a3c'), chair: M('#7b4f2c'),
+  counter: M('#e9e9e6'), top: M('#4f5357'), porcelain: M('#ffffff', { roughness:.3 }),
+  fridge: M('#dfe3e6', { roughness:.4 }), tv: M('#1f2326', { roughness:.3 }), rug: M('#b0674a'),
+  plant: M('#4f8a45'), pot: M('#9c6b47'), wardrobe: M('#a77b4f'), concrete: M('#b8b3aa'),
+  car1: M('#c23b32', { roughness:.4, metalness:.3 }), car2: M('#2f5d8a', { roughness:.4, metalness:.3 }),
+  car3: M('#e8e8e8', { roughness:.4, metalness:.3 }), car4: M('#3c3f42', { roughness:.4, metalness:.3 }),
+  carglass: M('#26313a', { roughness:.15, metalness:.4 }), tyre: M('#222222'),
+  grass: M('#9fbf7f'), paving: M('#cfcac0'), road: M('#5d6166'), roadline: M('#f2f2f2'),
+  boundary: M('#d9d1c3'), ramp: M('#a9a59e'), bike: M('#353a40'),
+};
+
+const WINDOWS = { bed:[6, 2.5, 7.5], drawing:[7, 2.5, 7.5], kitchen:[3.5, 3.5, 7], toilet:[2, 5.5, 7], stair:[3, 3, 7] };
+const FLOOR_MAT = { bed:'f_bed', drawing:'f_drawing', kitchen:'f_kitchen', toilet:'f_toilet', ver:'f_ver', lobby:'f_lobby', stair:'f_stair', lift:'f_lift' };
+
+// walls for one storey into accumulator B (y offset y0)
+function addWalls(B, plan, { y0 = 0, wallH = WH, parapetOnly = false } = {}) {
+  const tE = .5, tI = .35;
+  for (const s of plan.segs) {
+    const ext = s.a < 0 || s.b < 0;
+    const room = ext ? plan.info[s.a < 0 ? s.b : s.a] : null;
+    const t = ext ? tE : tI;
+    const s0 = s.s0 - t/2, s1 = s.s1 + t/2;
+    if (parapetOnly) { if (ext && s.t === 1) B.seg('ext', s.o, s.c, tE, s0, s1, y0, y0 + 3.5); continue; }
+    if (s.t === 3) continue;
+    if (s.t === 2 || s.t === 4) {
+      B.seg('int', s.o, s.c, tI, s.s0, s.s1, y0 + 7, y0 + wallH);
+      if (s.t === 4) B.seg('steel', s.o, s.c, .12, s.s0, s.s1, y0, y0 + 7);
+      continue;
+    }
+    const key = ext ? 'ext' : 'int';
+    if (ext && room.type === 'ver') {           // balcony railing wall
+      B.seg('ext', s.o, s.c, .4, s0, s1, y0, y0 + 3.2);
+      B.seg('band', s.o, s.c, .55, s0, s1, y0 + 3.2, y0 + 3.4);
+      continue;
+    }
+    const win = ext && WINDOWS[room.type];
+    const L = s.s1 - s.s0;
+    if (win && L >= win[0] + 1.2) {
+      const [ww, sill, head] = win, mid = (s.s0 + s.s1) / 2, w0 = mid - ww/2, w1 = mid + ww/2;
+      B.seg(key, s.o, s.c, t, s0, w0, y0, y0 + wallH);
+      B.seg(key, s.o, s.c, t, w1, s1, y0, y0 + wallH);
+      B.seg(key, s.o, s.c, t, w0, w1, y0, y0 + sill);
+      B.seg(key, s.o, s.c, t, w0, w1, y0 + head, y0 + wallH);
+      B.seg('glass', s.o, s.c, .08, w0, w1, y0 + sill, y0 + head);
+      B.seg('frame', s.o, s.c, t + .12, w0 - .1, w1 + .1, y0 + sill - .12, y0 + sill);
+      B.seg('frame', s.o, s.c, .14, mid - .06, mid + .06, y0 + sill, y0 + head);
+    } else {
+      B.seg(key, s.o, s.c, t, s0, s1, y0, y0 + wallH);
+    }
+  }
+}
+function addSlabs(B, plan, y, { roomFloors = true } = {}) {
+  for (const r of plan.rooms) {
+    B.add('slab', r.x1 - .25, r.x2 + .25, y - .5, y - .05, r.z1 - .25, r.z2 + .25);
+    if (roomFloors) B.add(FLOOR_MAT[r.type], r.x1, r.x2, y - .05, y, r.z1, r.z2);
+  }
+}
+
+// ---------------------------------------------------------------
+// Furniture (drawn for flat D, mirrored for the other flats)
+// ---------------------------------------------------------------
+function furnitureD() {
+  const F = [];
+  const f = (k, x1, x2, y1, y2, z1, z2) => F.push([k, x1, x2, y1, y2, z1, z2]);
+  const bedTop = (x1, x2, z1, len) => {
+    f('wood', x1, x2, 0, 1.2, z1 + .3, z1 + len);
+    f('wood', x1 - .1, x2 + .1, 0, 3.6, z1, z1 + .35);
+    f('sheet', x1 + .15, x2 - .15, 1.2, 1.9, z1 + .4, z1 + len - .1);
+    const wide = x2 - x1 > 4.5, mid = (x1 + x2) / 2;
+    if (wide) { f('pillow', x1 + .4, mid - .2, 1.9, 2.3, z1 + .5, z1 + 1.5); f('pillow', mid + .2, x2 - .4, 1.9, 2.3, z1 + .5, z1 + 1.5); }
+    else f('pillow', x1 + .5, x2 - .5, 1.9, 2.3, z1 + .5, z1 + 1.5);
+    f('blanket', x1 + .1, x2 - .1, 1.9, 2.02, z1 + len * .45, z1 + len - .05);
+  };
+  const wc = (x1, z1, x2, z2) => f('porcelain', x1, x2, 0, 1.35, z1, z2);
+  const basin = (x1, x2, z1, z2) => { f('counter', x1, x2, 0, 2.7, z1, z2); f('porcelain', x1 + .15, x2 - .15, 2.7, 2.95, z1 + .15, z2 - .15); };
+  const chair = (cx, z1, z2, backAtZ1) => {
+    f('chair', cx - .7, cx + .7, 1.35, 1.55, z1, z2);
+    for (const [dx, dz] of [[-.6, z1 + .1], [.5, z1 + .1], [-.6, z2 - .2], [.5, z2 - .2]]) f('chair', cx + dx, cx + dx + .1, 0, 1.35, dz, dz + .1);
+    if (backAtZ1) f('chair', cx - .7, cx + .7, 1.55, 3.2, z1, z1 + .18); else f('chair', cx - .7, cx + .7, 1.55, 3.2, z2 - .18, z2);
+  };
+  // Master bed room (0..13, 0..12.5)
+  bedTop(4, 9.5, 0.25, 6.75);
+  f('wood', 2.4, 3.7, 0, 2, .3, 1.8); f('wood', 9.8, 11.1, 0, 2, .3, 1.8);
+  f('wardrobe', .3, 5.2, 0, 7, 10.6, 12.2);
+  // Guest bed (19.5..29.5, 0..13)
+  bedTop(21.8, 26.8, 0.25, 6.75);
+  f('wood', 27.1, 28.4, 0, 2, .3, 1.8);
+  f('wardrobe', 27.7, 29.2, 0, 7, 6.8, 11.8);
+  // Kitchen (13..19.5, 3.5..13)
+  f('counter', 13.25, 15.25, 0, 2.8, 3.75, 12.75); f('top', 13.2, 15.3, 2.8, 2.95, 3.75, 12.75);
+  f('counter', 15.25, 19.25, 0, 2.8, 3.75, 5.25); f('top', 15.25, 19.3, 2.8, 2.95, 3.75, 5.3);
+  f('tv', 13.5, 15, 2.95, 3.03, 5.2, 7.2); f('steel', 13.6, 14.9, 2.95, 3.0, 9.2, 10.8);
+  f('wardrobe', 13.25, 14.6, 5, 7.5, 3.75, 12.75);
+  // Drawing / dining (12..29.5, 13..31)
+  f('table', 14.5, 20.5, 2.4, 2.55, 17.3, 20.2);
+  for (const [x, z] of [[14.7, 17.5], [20.1, 17.5], [14.7, 19.8], [20.1, 19.8]]) f('table', x, x + .2, 0, 2.4, z, z + .2);
+  for (let k = 0; k < 3; k++) { const cx = 15.5 + k * 2; chair(cx, 15.6, 17, true); chair(cx, 20.5, 21.9, false); }
+  f('rug', 21.3, 26.5, 0, .04, 17.5, 25.5);
+  f('sofa', 27, 29.25, 0, 1.4, 18, 25.5); f('sofa', 28.6, 29.25, 1.4, 3.1, 18, 25.5);
+  f('sofa', 27, 29.25, 1.4, 2.2, 18, 18.6); f('sofa', 27, 29.25, 1.4, 2.2, 24.9, 25.5);
+  f('cushion', 27.1, 28.6, 1.4, 1.75, 18.6, 24.9);
+  f('sofa', 22.5, 25, 0, 1.4, 13.3, 15.3); f('sofa', 22.5, 25, 1.4, 3.1, 13.3, 13.85); f('cushion', 22.7, 24.8, 1.4, 1.7, 13.85, 15.2);
+  f('wood', 23.2, 24.8, 0, 1.2, 19.8, 23.2); f('table', 22.9, 25.1, 1.2, 1.4, 19.5, 23.5);
+  f('wood', 20.5, 26.5, 0, 1.6, 30.2, 30.85); f('tv', 21.6, 25.4, 2.6, 5, 30.6, 30.75);
+  f('fridge', 12.3, 14.5, 0, 6, 28.9, 30.85);
+  f('pot', 28.3, 29.2, 0, 1.2, 28.6, 29.5); f('plant', 28.1, 29.4, 1.2, 3.6, 28.4, 29.7);
+  // Child bed (0..12, 18..31)
+  bedTop(1, 5.5, 18.25, 6.75);
+  f('wood', 5.8, 7, 0, 2, 18.3, 19.6);
+  f('wardrobe', 6.4, 11.7, 0, 7, 29.3, 30.8);
+  f('wood', .3, 2.3, 0, 2.5, 26, 29.5);   // study table
+  // Toilets
+  wc(.4, 13, 2.4, 14.6); f('porcelain', .25, .8, 1.35, 2.8, 13, 14.6); basin(3.4, 5.4, 12.75, 14.2);
+  wc(6.6, 33.7, 8.2, 35.3); f('porcelain', 6.6, 8.2, 1.35, 2.8, 34.8, 35.3); basin(.3, 1.8, 32.6, 34.6);
+  wc(10, 33.7, 11.6, 35.3); f('porcelain', 10, 11.6, 1.35, 2.8, 34.8, 35.3); basin(16.8, 18.3, 32.3, 34.2);
+  // Verandah plants
+  f('pot', -3, -2.2, 0, 1, 2.5, 3.3); f('plant', -3.2, -2, 1, 2.6, 2.3, 3.5);
+  f('pot', -3, -2.2, 0, 1, 27.7, 28.5); f('plant', -3.2, -2, 1, 2.6, 27.5, 28.7);
+  return F;
+}
+function addFurniture(B, y0 = 0) {
+  const base = furnitureD();
+  for (const f of Object.keys(FLATS))
+    for (const [k, x1, x2, y1, y2, z1, z2] of base) B.add(k, fx(f, x1), fx(f, x2), y0 + y1, y0 + y2, fz(f, z1), fz(f, z2));
+}
+function addStairs(B, y0 = 0) {
+  // two flights inside stair room (18.5..29.5, 31..43.5)
+  const n = 10, rise = FH / 2 / n, run = .8, zs = 33.5;
+  for (let k = 0; k < n; k++) {
+    B.add('concrete', 18.75, 23.9, y0, y0 + (k + 1) * rise, zs + k * run, zs + (k + 1) * run);
+    B.add('concrete', 24.1, 29.25, y0 + FH/2, y0 + FH/2 + (k + 1) * rise, zs + (n - k - 1) * run, zs + (n - k) * run);
+  }
+  B.add('concrete', 18.75, 29.25, y0 + FH/2 - .5, y0 + FH/2, zs + n * run, 43.25);
+  B.add('int', 23.9, 24.1, y0, y0 + FH/2 + 3, zs, zs + n * run);
+}
+
+// ---------------------------------------------------------------
+// Scene
+// ---------------------------------------------------------------
+const app = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+app.innerHTML = '';
+app.appendChild(renderer.domElement);
+const labelR = new CSS2DRenderer();
+labelR.setSize(innerWidth, innerHeight);
+Object.assign(labelR.domElement.style, { position:'absolute', top:'0', left:'0', pointerEvents:'none' });
+app.appendChild(labelR.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#dfe9f1');
+scene.fog = new THREE.Fog('#dfe9f1', 400, 900);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, .1, 2000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.maxPolarAngle = Math.PI * .495;
+
+const hemi = new THREE.HemisphereLight('#ffffff', '#b9ad98', 1.6); scene.add(hemi);
+const sun = new THREE.DirectionalLight('#fff4e2', 2.4);
+sun.position.set(-90, 160, 70); sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left:-110, right:110, top:110, bottom:-110, near:10, far:500 });
+sun.shadow.bias = -.0004; sun.shadow.normalBias = .05;
+scene.add(sun); scene.add(sun.target);
+const amb = new THREE.AmbientLight('#fff8ee', 0); scene.add(amb);
+
+const world = new THREE.Group();            // plan coords → centred
+world.position.set(-W/2, 0, -D/2);
+scene.add(world);
+
+const typ = buildPlan(typicalRooms());
+
+// --- site: plot, boundary wall, road (east side)
+{
+  const B = new Boxes();
+  const px1 = -4.5, px2 = 69.5, pz1 = -4.25, pz2 = 78.75;
+  B.add('grass', -60, 140, -.6, -.3, -50, 125);
+  B.add('paving', px1, px2, -.3, -.02, pz1, pz2);
+  B.add('road', px2 + 2, px2 + 24, -.3, -.1, -50, 125);
+  for (let z = -48; z < 125; z += 10) B.add('roadline', px2 + 12.7, px2 + 13.3, -.1, -.08, z, z + 5);
+  B.add('paving', px2, px2 + 2, -.3, -.05, pz1, pz2);
+  const bw = (x1, x2, z1, z2) => B.add('boundary', x1, x2, 0, 5, z1, z2);
+  bw(px1 - .5, px2, pz1 - .5, pz1); bw(px1 - .5, px2, pz2, pz2 + .5); bw(px1 - .5, px1, pz1, pz2);
+  bw(px2 - .5, px2, pz1, 30); bw(px2 - .5, px2, 46, pz2);           // gate gap on road side
+  world.add(B.build(mats));
+}
+
+// --- ground floor detail (parking)
+function buildGround() {
+  const grp = new THREE.Group();
+  const B = new Boxes();
+  const corePlan = buildPlan({ rooms: core.map(([key, name, dims, type, x1, z1, x2, z2]) => ({ key, name, dims, type, x1, z1, x2, z2 })),
+    doors: [{ a:'lobby', b:'lift1', kind:'lift' }, { a:'lobby', b:'lift2', kind:'lift' }], opens: [['lobby','stair']] }, { openExterior: ['lobby'] });
+  addWalls(B, corePlan, { y0: .3 });
+  for (const r of corePlan.rooms) B.add(FLOOR_MAT[r.type], r.x1, r.x2, 0, .3, r.z1, r.z2);
+  addStairs(B, .3);
+  B.add('paving', -.5, W + .5, -.02, .3, -.5, D + .5);
+  // columns
+  const xs = [0, 13, 19.5, 29.5, 35.5, 45.5, 52, 65], zs = [0, 13, 31, 43.5, 61.5, 74.5];
+  for (const x of xs) for (const z of zs) {
+    if (x > 18 && x < 44 && z > 30 && z < 44) continue;
+    B.add('concrete', x - .6, x + .6, .3, FH, z - .9, z + .9);
+  }
+  // ramp area (hatched in drawing) toward road
+  B.add('ramp', 24, 63, .3, .34, 1, 13);
+  for (let x = 24.5; x < 63; x += 1) B.add('concrete', x, x + .25, .34, .38, 1, 13);
+  // cars
+  const car = (cx, cz, mat, alongZ = true) => {
+    const L = 15, Wc = 6.2;
+    const a = (u1, u2, y1, y2, v1, v2, k) => alongZ ? B.add(k, cx + u1, cx + u2, y1, y2, cz + v1, cz + v2) : B.add(k, cx + v1, cx + v2, y1, y2, cz + u1, cz + u2);
+    a(-Wc/2, Wc/2, 1.2, 3.3, -L/2, L/2, mat);
+    a(-Wc/2 + .4, Wc/2 - .4, 3.3, 4.9, -L/2 + 4, L/2 - 3.5, mat);
+    a(-Wc/2 + .3, Wc/2 - .3, 3.35, 4.75, -L/2 + 3.8, L/2 - 3.3, 'carglass');
+    for (const u of [-Wc/2 + .1, Wc/2 - .9]) for (const v of [-L/2 + 2, L/2 - 4]) a(u, u + .8, .3, 2.4, v, v + 2.2, 'tyre');
+  };
+  const cm = ['car1', 'car2', 'car3', 'car4'];
+  car(8, 8, 'car3'); car(15.5, 8, 'car1');
+  car(48.5, 37.25, 'car2'); car(56.5, 37.25, 'car4');
+  [4.5, 12, 22, 33, 43, 53, 61].forEach((x, k) => car(x, 66.5, cm[k % 4]));
+  // motorbikes along west edge
+  for (const z of [20, 24, 28, 40, 44, 50, 54]) { B.add('bike', 1, 6.5, .8, 2.6, z, z + .9); B.add('tyre', 1, 2.4, .3, 1.7, z + .2, z + .7); B.add('tyre', 5.1, 6.5, .3, 1.7, z + .2, z + .7); }
+  grp.add(B.build(mats));
+  return grp;
+}
+
+// --- one typical-floor shell (walls + slab, no furniture) for the exterior
+function shellGroup() {
+  const B = new Boxes();
+  addSlabs(B, typ, 0);
+  addWalls(B, typ);
+  addStairs(B);
+  // floor band on facade
+  for (const s of typ.segs) if ((s.a < 0 || s.b < 0) && s.t === 1) B.seg('band', s.o, s.c, .7, s.s0 - .35, s.s1 + .35, -.55, 0);
+  return B.build(mats);
+}
+
+// --- building (exterior) group
+const buildingGrp = new THREE.Group(); world.add(buildingGrp);
+const groundGrp = buildGround(); world.add(groundGrp);
+const shell = shellGroup();
+for (let f = 1; f <= FLOORS; f++) {
+  const s = f === 1 ? shell : shell.clone();
+  s.position.y = f * FH; s.userData.floor = f; buildingGrp.add(s);
+}
+{ // roof
+  const B = new Boxes();
+  addSlabs(B, typ, 0, { roomFloors: false });
+  addWalls(B, typ, { parapetOnly: true });
+  B.add('ext', 18.5, 43, 0, 10, 31, 43.5); B.add('ext', 29.5, 35.5, 0, 10, 24, 50.5);
+  B.add('concrete', 18, 43.5, 10, 10.6, 30.5, 44); B.add('frame', 37, 42, 10.6, 15, 32, 42.5);
+  const roof = B.build(mats); roof.position.y = (FLOORS + 1) * FH; buildingGrp.add(roof);
+}
+
+// --- detailed typical floor (dollhouse + walk)
+const floorGrp = new THREE.Group(); world.add(floorGrp);
+const floorWalls = (() => { const B = new Boxes(); addWalls(B, typ); addStairs(B); return B.build(mats); })();
+const floorBase = (() => { const B = new Boxes(); addSlabs(B, typ, 0); addFurniture(B); return B.build(mats); })();
+floorGrp.add(floorWalls, floorBase);
+const ceilingGrp = (() => { const B = new Boxes(); for (const r of typ.rooms) if (r.type !== 'stair') B.add('ceiling', r.x1, r.x2, WH, WH + .3, r.z1, r.z2); const g = B.build(mats); g.traverse(o => { o.castShadow = false; }); return g; })();
+floorGrp.add(ceilingGrp);
+
+// labels
+const labels = [];
+for (const r of typ.rooms) {
+  if (!r.name || r.type === 'lift' && r.key === 'lift2') continue;
+  const el = document.createElement('div'); el.className = 'lbl';
+  el.innerHTML = r.name + (r.dims ? `<small>${r.dims}</small>` : '');
+  const o = new CSS2DObject(el);
+  let cx = (r.x1 + r.x2) / 2, cz = (r.z1 + r.z2) / 2;
+  if (r.type === 'drawing') cz += (r.flat === 'C' || r.flat === 'B') ? 3 : -3;
+  if (r.type === 'lift') cz = 37;
+  o.position.set(cx, 4.2, cz); floorGrp.add(o); labels.push(o);
+  if (r.type === 'drawing') {
+    const fl = document.createElement('div'); fl.className = 'lbl flat';
+    fl.innerHTML = `Flat ${r.flat}<small>1,160 sft</small>`;
+    const fo = new CSS2DObject(fl); fo.position.set(cx, 4.2, (r.z1 + r.z2) / 2 + ((r.flat === 'C' || r.flat === 'B') ? -4 : 4));
+    floorGrp.add(fo); labels.push(fo);
+  }
+}
+
+// ---------------------------------------------------------------
+// Modes
+// ---------------------------------------------------------------
+let mode = 'building', showLabels = true, lowWalls = false, labelState = 0;
+const ui = {
+  modes: [...document.querySelectorAll('#modes button')],
+  floorTools: document.getElementById('floorTools'), walkTools: document.getElementById('walkTools'),
+  help: document.getElementById('help'), map: document.getElementById('map'), pad: document.getElementById('pad'),
+  tLabels: document.getElementById('tLabels'), tLow: document.getElementById('tLow'), tTop: document.getElementById('tTop'),
+};
+const isTouch = matchMedia('(pointer: coarse)').matches;
+function setLabelsVisible() { const v = mode === 'floor' && showLabels; labels.forEach(l => { l.visible = v; l.element.style.display = v ? '' : 'none'; }); }
+function setLow() { floorWalls.scale.y = lowWalls ? .4 : 1; ui.tLow.classList.toggle('on', lowWalls); }
+
+function setMode(m) {
+  mode = m;
+  ui.modes.forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  buildingGrp.visible = m === 'building';
+  groundGrp.visible = m === 'building' || m === 'ground';
+  floorGrp.visible = m === 'floor' || m === 'walk';
+  ceilingGrp.visible = m === 'walk';
+  ui.floorTools.style.display = m === 'floor' ? '' : 'none';
+  ui.walkTools.style.display = m === 'walk' ? '' : 'none';
+  ui.map.style.display = m === 'walk' ? 'block' : 'none';
+  ui.pad.style.display = m === 'walk' ? 'grid' : 'none';
+  controls.enabled = m !== 'walk';
+  floorWalls.scale.y = (m === 'floor' && lowWalls) ? .4 : 1;
+  scene.fog.near = m === 'walk' ? 120 : 400;
+  amb.intensity = m === 'walk' ? .55 : 0;
+  hemi.groundColor.set(m === 'walk' ? '#d9d1c4' : '#b9ad98');
+  document.getElementById('info').style.display = m === 'walk' ? 'none' : '';
+  setLabelsVisible();
+  if (m === 'building') { camera.position.set(150, 105, 165); controls.target.set(0, 45, 0); ui.help.textContent = 'Drag to rotate · scroll / pinch to zoom · right-drag to pan. The road is on the east side.'; }
+  if (m === 'floor') { camera.position.set(42, 112, 78); controls.target.set(0, 0, 4); ui.help.textContent = 'Typical floor (1st–9th, all identical). Drag to rotate · scroll to zoom · “Low walls” cuts walls down for a clearer view.'; }
+  if (m === 'ground') { camera.position.set(80, 70, 95); controls.target.set(0, 0, 0); ui.help.textContent = 'Ground floor: parking, driveway, stair & 2 lifts. Upper floors hidden.'; }
+  if (m === 'walk') { goTo('D'); showToast('You are in Flat D’s drawing room. ' + (isTouch ? 'Use the arrows to walk, drag to look around.' : 'Click the view once, then use W A S D / arrow keys or the on-screen arrows. Drag to look around.')); ui.help.textContent = isTouch ? 'Use the arrows to walk · drag to look around.' : 'W A S D / arrow keys to walk · drag to look around · jump between flats with the buttons.'; }
+  if (m !== 'walk') { camera.rotation.order = 'XYZ'; controls.update(); }
+}
+ui.modes.forEach(b => b.onclick = () => setMode(b.dataset.mode));
+const LSTATES = ['Labels: names', 'Labels: names + sizes', 'Labels: off'];
+ui.tLabels.onclick = () => {
+  labelState = (labelState + 1) % 3;
+  showLabels = labelState !== 2;
+  ui.tLabels.textContent = LSTATES[labelState];
+  ui.tLabels.classList.toggle('on', showLabels);
+  labelR.domElement.classList.toggle('sizes', labelState === 1);
+  setLabelsVisible();
+};
+ui.tLow.onclick = () => { lowWalls = !lowWalls; setLow(); };
+ui.tTop.onclick = () => { camera.position.set(0, 135, .01); controls.target.set(0, 0, 0); controls.update(); };
+
+// ---------------------------------------------------------------
+// Walk mode
+// ---------------------------------------------------------------
+const EYE = 5.3, SPEED = 7, RAD = .45;
+const walk = { x: 32.5, z: 37, yaw: 0, pitch: 0 };
+const SPOTS = { lobby: [32.5, 46, 0], D: [27.5, 29, Math.PI/4], A: [37.5, 29, -Math.PI/4], C: [27.5, 45.5, 3*Math.PI/4], B: [37.5, 45.5, -3*Math.PI/4] };
+function goTo(k) { const [x, z, yaw] = SPOTS[k]; Object.assign(walk, { x, z, yaw, pitch: -.12 }); try { renderer.domElement.focus(); window.focus(); } catch (e) {} }
+let toastT; function showToast(t) { const el = document.getElementById('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => el.style.display = 'none', 6000); }
+document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => goTo(b.dataset.go));
+
+const cellOf = (x, z) => [Math.floor((x - GX0) / R), Math.floor((z - GZ0) / R)];
+function walkable(i, j) { const id = typ.g(i, j); if (id < 0) return false; const t = typ.info[id].type; return t !== 'lift' && t !== 'stair'; }
+function blockedEdge(i1, j1, i2, j2) {
+  if (i1 === i2 && j1 === j2) return false;
+  if (!walkable(i2, j2)) return true;
+  let t;
+  if (j1 === j2) t = typ.V[Math.min(i1, i2) + j1 * NX]; else t = typ.H[i1 + Math.min(j1, j2) * NX];
+  return t === 1 || t === 4;
+}
+function canStand(x, z) {
+  const [i, j] = cellOf(x, z);
+  if (!walkable(i, j)) return false;
+  for (const [dx, dz] of [[RAD, 0], [-RAD, 0], [0, RAD], [0, -RAD]]) {
+    const [i2, j2] = cellOf(x + dx, z + dz);
+    if (blockedEdge(i, j, i2, j2)) return false;
+  }
+  return true;
+}
+const keys = new Set();
+addEventListener('keydown', e => { if (mode === 'walk') { keys.add(e.key.toLowerCase()); if (e.key.startsWith('Arrow')) e.preventDefault(); } });
+addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+const padKeys = { f: 'w', b: 's', l: 'q', r: 'e' };
+document.querySelectorAll('#pad button').forEach(b => {
+  const k = padKeys[b.dataset.k];
+  b.addEventListener('pointerdown', e => { e.preventDefault(); keys.add(k); });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => keys.delete(k));
+});
+let drag = null;
+renderer.domElement.tabIndex = 0; renderer.domElement.style.outline = 'none';
+renderer.domElement.addEventListener('pointerdown', e => { try { renderer.domElement.focus(); } catch (er) {} if (mode === 'walk') { drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; renderer.domElement.setPointerCapture(e.pointerId); } });
+renderer.domElement.addEventListener('pointermove', e => {
+  if (mode !== 'walk' || !drag || e.pointerId !== drag.id) return;
+  walk.yaw += (e.clientX - drag.x) * .005; walk.pitch = Math.max(-1.1, Math.min(1.1, walk.pitch + (e.clientY - drag.y) * .004));
+  drag.x = e.clientX; drag.y = e.clientY;
+});
+renderer.domElement.addEventListener('pointerup', () => drag = null);
+renderer.domElement.addEventListener('pointercancel', () => drag = null);
+
+function updateWalk(dt) {
+  let f = 0, s = 0, turn = 0;
+  if (keys.has('w') || keys.has('arrowup')) f += 1;
+  if (keys.has('s') || keys.has('arrowdown')) f -= 1;
+  if (keys.has('a')) s -= 1;
+  if (keys.has('d')) s += 1;
+  if (keys.has('arrowleft') || keys.has('q')) turn += 1;
+  if (keys.has('arrowright') || keys.has('e')) turn -= 1;
+  walk.yaw += turn * 1.8 * dt;
+  const fwdX = -Math.sin(walk.yaw), fwdZ = -Math.cos(walk.yaw);
+  const dx = (fwdX * f - fwdZ * s) * SPEED * dt, dz = (fwdZ * f + fwdX * s) * SPEED * dt;
+  if (dx && canStand(walk.x + dx, walk.z)) walk.x += dx;
+  if (dz && canStand(walk.x, walk.z + dz)) walk.z += dz;
+  camera.rotation.order = 'YXZ';
+  camera.rotation.set(walk.pitch, walk.yaw, 0);
+  camera.position.set(walk.x - W/2, EYE, walk.z - D/2);
+}
+
+// minimap
+const mapc = document.getElementById('mapc'), mctx = mapc.getContext('2d');
+const mapBg = document.createElement('canvas'); mapBg.width = mapc.width; mapBg.height = mapc.height;
+const MX0 = -5, MZ0 = -2, MS = Math.min(mapc.width / (W + 10), mapc.height / (D + 4));
+const mp = (x, z) => [(x - MX0) * MS, (z - MZ0) * MS];
+{
+  const c = mapBg.getContext('2d');
+  c.fillStyle = '#f4f2ee'; c.fillRect(0, 0, mapBg.width, mapBg.height);
+  const col = { bed:'#e7d2b6', drawing:'#f1ede5', kitchen:'#d6dfe2', toilet:'#c9dbe1', ver:'#dccfbb', lobby:'#cfdeea', stair:'#cfc9bf', lift:'#8b929a' };
+  for (const r of typ.rooms) { const [a, b] = mp(r.x1, r.z1); c.fillStyle = col[r.type]; c.fillRect(a, b, (r.x2 - r.x1) * MS, (r.z2 - r.z1) * MS); }
+  c.strokeStyle = '#3b444c'; c.lineCap = 'square';
+  for (const s of typ.segs) {
+    if (s.t !== 1 && s.t !== 4) continue;
+    c.lineWidth = (s.a < 0 || s.b < 0) ? 2.5 : 1.6;
+    c.beginPath();
+    if (s.o === 'v') { c.moveTo(...mp(s.c, s.s0)); c.lineTo(...mp(s.c, s.s1)); } else { c.moveTo(...mp(s.s0, s.c)); c.lineTo(...mp(s.s1, s.c)); }
+    c.stroke();
+  }
+  c.fillStyle = '#1f6f8b'; c.font = 'bold 22px system-ui'; c.textAlign = 'center';
+  for (const f of Object.keys(FLATS)) { const [a, b] = mp(fx(f, 20.75), fz(f, 23.5)); c.fillText(f, a, b); }
+}
+function drawMap() {
+  mctx.drawImage(mapBg, 0, 0);
+  const [a, b] = mp(walk.x, walk.z);
+  const fxv = -Math.sin(walk.yaw), fzv = -Math.cos(walk.yaw);
+  mctx.fillStyle = 'rgba(31,111,139,.25)';
+  mctx.beginPath(); mctx.moveTo(a, b);
+  mctx.arc(a, b, 34, Math.atan2(fzv, fxv) - .55, Math.atan2(fzv, fxv) + .55); mctx.closePath(); mctx.fill();
+  mctx.fillStyle = '#d23c2a'; mctx.beginPath(); mctx.arc(a, b, 6, 0, Math.PI * 2); mctx.fill();
+}
+
+// ---------------------------------------------------------------
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); labelR.setSize(innerWidth, innerHeight);
+});
+setMode('building');
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), .05);
+  if (mode === 'walk') { updateWalk(dt); drawMap(); } else controls.update();
+  renderer.render(scene, camera);
+  labelR.render(scene, camera);
+});
+window.__setMode = setMode; window.__goTo = goTo; window.__walk = walk;
+</script>
+</body>
+</html>
